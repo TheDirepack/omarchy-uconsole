@@ -76,7 +76,7 @@ test -s "$defaults"
 } | sort -u > "$defaults.new"
 mv "$defaults.new" "$defaults"
 # One global reaper, including when no desktop user is logged in.
-install -m755 "$payload/sdr/aio-run" "$payload/sdr/sdr-launch" /usr/local/bin/
+install -m755 "$payload/sdr/aio-run" "$payload/sdr/sdr-launch" "$payload/sdr/aio-doctor" /usr/local/bin/
 install -Dm644 "$payload/aio-v2/aio-rails.conf" /usr/lib/tmpfiles.d/uconsole-aio.conf
 install -m644 "$payload/aio-v2"/aio-reap.{service,timer} /etc/systemd/system/
 systemctl --root=/ enable aio-reap.timer
@@ -156,6 +156,10 @@ sed -i -E 's|^Exec=.*|Exec=/usr/local/bin/satdump-ui|; s|^Icon=.*|Icon=/usr/shar
 # Keep its desktop ID and terminal behavior, but supply the installed config
 # as a fallback when the user has not selected a configuration.
 install -m755 "$payload/sdr/uconsole-direwolf" /usr/local/bin/uconsole-direwolf
+# Validate optional service units without enabling or starting a radio service.
+test -s /etc/direwolf/direwolf.conf
+systemd-analyze --root=/ --man=no verify direwolf.service
+systemd-analyze --root=/ --man=no verify direwolf-kiss.service
 test -s /usr/share/applications/direwolf.desktop
 sed -E 's|^Exec=.*|Exec=/usr/local/bin/uconsole-direwolf|; s|^Categories=.*|Categories=AudioVideo;HamRadio;|' \
     /usr/share/applications/direwolf.desktop > /usr/local/share/applications/direwolf.desktop
@@ -198,7 +202,8 @@ printf '%s\n' "$soapy_info"
 for factory in airspy audio hackrf lime plutosdr rtlsdr; do
     grep -Eq "Available factories.*\b$factory\b" <<< "$soapy_info"
 done
-command -v gnuradio-companion pinctrl lsusb chronyd gpspipe bc
+command -v gnuradio-companion pinctrl lsusb chronyd gpspipe bc aio-doctor
+aio-doctor --help >/dev/null
 "$venv/python" -c 'import chirp, meshtastic, pygpsclient, tkinter, wx'
 for app in gqrx sdrpp gpredict direwolf meshtasticd rtl_test gpsd; do
     executable=$(command -v "$app")

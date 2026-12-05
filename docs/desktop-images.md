@@ -17,8 +17,7 @@ and SteamOS aarch64 preview repositories. **Plasma Bigscreen** and
 | `plasma-bigscreen` | `uconsole-<module>-plasma-bigscreen.img.zst` | KDE Plasma Bigscreen (`plasma-meta`, `kde-applications-meta`, Haruna) | Plasma Login Manager (`plasmalogin`) & Plasma Screen Locker |
 | `niri-dux` | `uconsole-<module>-niri-dux.img.zst` | Niri + Dux Shell, Firefox, Thunar, Foot, Fuzzel, File Roller, Mousepad, Zathura, mpv | `greetd` + Dux Greeter (`dms-greeter`) & Dux lock screen |
 
-Each image records its profile in `/etc/uconsole-image-profile` and its full
-installed package manifest in `/etc/uconsole-image-packages.txt`.
+Each image records its module in `/etc/uconsole-compute-module`, profile in `/etc/uconsole-image-profile` and full installed package manifest in `/etc/uconsole-image-packages.txt`.
 
 ---
 
@@ -48,7 +47,7 @@ installed package manifest in `/etc/uconsole-image-packages.txt`.
   `sdrpp`, `gnuradio-companion`, `sigdigger`, `urh`, `inspectrum`, `rtl_433`,
   `multimon-ng`, `dump1090_rs`, `direwolf`, `gpredict`, `chirp`, `satdump`,
   `meshtastic`/`meshtasticd`, `pygpsclient`, `viking`, `gpsd`/`gpsbabel`,
-  SoapySDR backends), `aiov2_ctl`, `aio-run`/`sdr-launch`, AIO V2 desktop
+  SoapySDR backends), `aiov2_ctl`, `aio-run`/`sdr-launch`, `aio-doctor`, AIO V2 desktop
   launchers, and `chrony` + `gpsd` time sync.
 - **SteamOS aarch64 repos:** `steam-core` and `steam-extra` configured and
   refreshed daily via `steamos-repos.timer` (see
@@ -86,7 +85,7 @@ installed package manifest in `/etc/uconsole-image-packages.txt`.
 - **Enabled across Core and Desktop images:** `NetworkManager.service`,
   `keyd.service`, `chronyd.service`, `gpsd.socket`, `gpsd.service`,
   `aio-rtc-fix.service`, `bt-set-address.service`, `bluetooth.service`,
-  `power-profiles-daemon.service`, `steamos-repos.timer`, and global user
+  `power-profiles-daemon.service`, `steamos-repos.timer`, and system-wide
   `aio-reap.timer`.
 - **Enabled on Desktop images:** `cups.socket` (both), `plasmalogin.service`
   (`plasma-bigscreen`), `greetd.service` + user `dsearch.service` +
@@ -99,18 +98,9 @@ installed package manifest in `/etc/uconsole-image-packages.txt`.
 
 ## First boot
 
-All three images already include the VideoCore boot firmware, the CM4 kernel
-and `zstd` initramfs, the `clockworkpi-uconsole-cm4` display overlay, and the
-AIO V2 overlays (`dtparam=i2c_arm=on`, `i2c-rtc,pcf85063a`, `spi1-1cs`, and
-speaker amplifier `gpio=11=op,dh`). The root filesystem fills the 28 GiB image.
+Each image includes the selected module's boot firmware, kernel, initramfs, display overlay and module-specific AIO V2 configuration. The root filesystem fills the default 28 GiB image. Both CM4 and CM5 release builds remain hardware-unverified.
 
-1. **Verify and flash** to a `>= 32 GB` microSD card (flashing overwrites the
-   selected card; on macOS use `/dev/rdiskN` and `bs=4m`):
-
-   ```bash
-   sha256sum -c uconsole-cm4-<profile>.img.zst.sha256
-   zstd -dc uconsole-cm4-<profile>.img.zst | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
-   ```
+1. **Download, verify and flash** the correct module/profile from [Releases](https://github.com/TheDirepack/arch-uconsole/releases) (or locally built images). If split, reconstruct and verify the original archive using the instructions below. Follow the [README quick start](../README.md#quick-start-cm4-and-cm5) for Linux flashing, including checking the target with `lsblk`. A 32 GB or larger microSD card is required for the default image. Flashing erases the selected device.
 
 2. *(Optional, 64 GB+ cards)* If you want the remaining card space for offline
    maps or package caches,
@@ -195,7 +185,7 @@ a Linux host:
 For an experimental CM5 build, set `UCONSOLE_MODULE=cm5` (default `cm4`). The upstream base image, kernel, boot configuration, checkpoints and output names are selected explicitly; CM5 images are not yet hardware-qualified. Use separate build directories for independent repository snapshots. When no profile is given, it builds all three (`core`, `plasma-bigscreen`,
 `niri-dux`). Allow at least **60 GB** of free space for all three profiles.
 Built images and `.sha256` files go to `images/`, while logs, downloads, and
-reusable checkpoints (`cm4-common.img`, `cm4-core.img`) live in `.image-build/`.
+reusable checkpoints (`<module>-common.img`, `<module>-core.img`) live in `.image-build/`.
 
 ### Host prerequisites
 
@@ -215,7 +205,7 @@ reusable checkpoints (`cm4-common.img`, `cm4-core.img`) live in `.image-build/`.
 
 ### Automated releases
 
-Each release includes six images (Core, Plasma Bigscreen and Niri + Dux for CM4 and CM5). CM5 is explicitly hardware-unverified in release notes and asset labels. Filenames and checksums retain the module name, including split downloads. Publication requires all six image builds to pass.
+Each release includes six images (Core, Plasma Bigscreen and Niri + Dux for CM4 and CM5). Both modules' newly built images are labeled hardware-unverified in release notes and asset labels until tested on physical hardware. CM4 is the previously hardware-tested platform; CM5 remains experimental. Filenames and checksums retain the module name, including split downloads. Publication requires all six image builds to pass.
 
 The [release workflow](../.github/workflows/build-release.yml) runs on
 `ubuntu-26.04-arm` exclusively. Local Linux hosts retain support for both
@@ -239,9 +229,9 @@ Jobs and their artifact dependencies:
    the same database snapshot. Ordinary repository packages are downloaded
    on demand for the relevant stage; missing snapshot packages fail rather
    than silently switching to a newer ABI.
-4. **Release:** download each verified profile in turn, create a draft
-   release, upload all assets, then publish. Existing releases are never
-   overwritten. Failed uploads leave a draft for inspection.
+4. **Release:** create a draft, download each verified profile in turn, verify its exact checksum and archive, upload all assets, then publish. Existing releases are never overwritten. Failed uploads leave a draft for inspection. If publication failed, inspect the failed step and existing draft before retrying; only remove an incomplete draft after verifying it was never published and its assets are disposable. Do not move or recreate a published tag.
+
+**First-release gate:** merge the integrated candidate only after static validation, configuration/package checks and all six image builds pass on the same candidate. Tag the qualified merge commit (a proposed initial version is `v0.1.0`) only when ready to publish. The tag run rebuilds and verifies all six images; PR build success alone does not establish publication or physical boot. Do not tag while candidate CI is incomplete.
 
 The CI jobs use disposable build directories: base, common and Core raw
 checkpoints are consumed instead of copied, downloaded package archives
@@ -291,8 +281,8 @@ instructions after validation. These are flashable ARM disk images, not ISOs.
    kernel with multi-threaded TCG (`-accel tcg,thread=multi,tb-size=512`),
    adaptive vCPUs (`min(host_cpus, 4)`), and RAM (`clamp(host_mem / 4, 2048, 4096)` MiB)
    to run offline `pacman`, `mkinitcpio`, and final session configuration.
-5. **Checkpoints & pipelined output:** reuses `.image-build/cm4-common.img` and
-   `.image-build/cm4-core.img` when inputs match, and writes `.img.zst` +
+5. **Checkpoints & pipelined output:** reuses `.image-build/<module>-common.img` and
+   `.image-build/<module>-core.img` when inputs match, and writes `.img.zst` +
    `.img.zst.sha256` in a single `zstd | tee | sha256sum` pass.
 
 ### CLI options
@@ -301,10 +291,10 @@ instructions after validation. These are flashable ARM disk images, not ISOs.
 | --- | --- |
 | `--host-only`, `--stage-only` | Run host staging (`prepare_host_stage` + `e2fsck -fn`) only; do not boot QEMU or write `images/` |
 | `--dry-run` | Print resolved profiles, checkpoint hit/miss plan, adaptive VM sizing, parallel mode, and compression mode without locking or downloading |
-| `--parallel` | Build `plasma-bigscreen` and `niri-dux` concurrently once `cm4-core.img` is ready (requires host prefetch active) |
+| `--parallel` | Build `plasma-bigscreen` and `niri-dux` concurrently once `<module>-core.img` is ready (requires host prefetch active) |
 | `--reuse-core` | Reuse a matching Core checkpoint; reject an existing checkpoint with stale/missing input key or changed snapshot |
-| `--rebuild-base` | Force rebuilding `.image-build/cm4-common.img` |
-| `--rebuild-core` | Force rebuilding `.image-build/cm4-core.img` |
+| `--rebuild-base` | Force rebuilding `.image-build/<module>-common.img` |
+| `--rebuild-core` | Force rebuilding `.image-build/<module>-core.img` |
 | `--fast-compress` | Pass `-1` to `zstd` for faster compression |
 | `--no-compress` | Write only raw `.img` files in `images/` (skip `.img.zst` and `.sha256`) |
 | `--no-raw` | Write only `.img.zst` and `.sha256` in `images/` (skip raw `.img`) |
@@ -330,4 +320,4 @@ instructions after validation. These are flashable ARM disk images, not ISOs.
 | `UCONSOLE_DISPOSABLE_BUILD` | Consume checkpoints and prune package caches (one profile, disposable workspace only) |
 | `UCONSOLE_VM_ACCEL` | auto, tcg or kvm; auto selects accessible KVM on ARM64, otherwise TCG |
 
-Every PR that triggers image CI qualifies both CM4 and experimental CM5 using the same package bundle and independent Core/desktop image jobs. Documentation-only PRs do not trigger image builds. Release tags build and publish all three profiles for both modules; a manual workflow dispatch can select either module without publishing. Artifact and download filenames include the module. Release notes and individual CM5 asset labels explicitly say **hardware-unverified**. Successful image provisioning does not establish CM5 hardware compatibility.
+Every PR that triggers image CI qualifies both CM4 and experimental CM5 using the same package bundle and independent Core/desktop image jobs. Documentation-only PRs do not trigger image builds. Release tags build and publish all three profiles for both modules; a manual workflow dispatch can select either module without publishing. Artifact and download filenames include the module. Release notes and individual CM4 and CM5 asset labels explicitly say **hardware-unverified** for newly built, untested images. Successful image provisioning does not establish physical hardware compatibility.

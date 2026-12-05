@@ -285,3 +285,5 @@ sdr-launch sdrpp SDR -- sdrpp --autostart
 ```
 
 The shared runtime directory is restricted to root and the existing `gpio` group. GPIO readback confirms output mode as well as the requested high/low level; failed restoration remains pending for retry. App descendants in the same Linux session retain their rail lease even after the original launcher exits. Applications that deliberately create a separate session must manage their own hardware lifetime. Direct manual GPIO changes bypass the lease mechanism. The global reaper runs even without a desktop login.
+
+Hardware helper calls are bounded to three seconds. A timed-out helper's process group is terminated before the shared lock is released, and restoration remains pending if a transition cannot be verified. Malformed lease records are reported by filename and deliberately block automatic rail changes: unknown ownership is not evidence that a rail is unused. Inspect the affected lease and running radio applications before removing it, then run `sudo aio-run --reap`. Do not delete the entire runtime directory while applications are active.

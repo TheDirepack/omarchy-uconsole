@@ -10,16 +10,13 @@ security toolkit.
 - **Fork:** [`TheDirepack/arch-uconsole`](https://github.com/TheDirepack/arch-uconsole)
 - **Upstream origin:** [`laird/omarchy-uconsole`](https://github.com/laird/omarchy-uconsole), building on the original guide by [`DreadpiratePickles/omarchy-uconsole`](https://github.com/DreadpiratePickles/omarchy-uconsole)
 
-Tested on a ClockworkPi uConsole with a CM4 Rev 1.1 (4 GB), an AIO V2
-expansion board, and kernel `7.1.4-uconsole-cm4+`.
+The previous CM4 hardware baseline was tested on a ClockworkPi uConsole with a CM4 Rev 1.1 (4 GB), an AIO V2 expansion board, and kernel `7.1.4-uconsole-cm4+`. This is not on-device validation of the new release images.
 
 ---
 
 ## Hardware requirements
 
-- **Compute Module:** Raspberry Pi CM4 **Lite** (without onboard eMMC). Modules
-  with eMMC boot exclusively from internal storage and ignore the microSD slot;
-  to use one, flash over USB via `rpiboot`.
+- **Compute Module:** Raspberry Pi CM4 or CM5. Use the matching image; CM5 is experimental. The microSD instructions below target Lite modules without onboard eMMC. eMMC modules need an appropriate USB boot/`rpiboot` flashing procedure.
 - **Storage:** `>= 32 GB` microSD card for the 28 GiB prebuilt images (or
   `>= 16 GB` for a manual install from the base `wdkdot/uconsole-arch` image).
 - **Build host (if building images locally):** Linux x86_64/ARM64 host with QEMU
@@ -31,38 +28,38 @@ expansion board, and kernel `7.1.4-uconsole-cm4+`.
 
 | Profile | Output archive | Session & highlights |
 | --- | --- | --- |
-| `core` | `uconsole-cm4-core.img.zst` | Console login; Arch Linux ARM base, uConsole CM4 kernel/firmware/overlay, shared apps, Mepo, full SDR toolkit, AIO V2 + `chrony`/`gpsd`, SteamOS aarch64 repos |
-| `plasma-bigscreen` | `uconsole-cm4-plasma-bigscreen.img.zst` | Core + KDE Plasma Bigscreen (`plasma-meta`, `kde-applications-meta`, Haruna), CUPS, Plasma Login Manager, auto DSI-1 panel rotation |
-| `niri-dux` | `uconsole-cm4-niri-dux.img.zst` | Core + Niri + Dux Shell/Greeter/Companions (`dsearch`, `dcal`, `dfiles`, `dgop`), Firefox, Thunar, Foot, Fuzzel, CUPS, systemd-wired `gnome-keyring` |
+| `core` | `uconsole-<module>-core.img.zst` | Console login; Arch Linux ARM base, matching uConsole kernel/firmware/overlay, shared apps, Mepo, full SDR toolkit, AIO V2 + `chrony`/`gpsd`, SteamOS aarch64 repos |
+| `plasma-bigscreen` | `uconsole-<module>-plasma-bigscreen.img.zst` | Core + KDE Plasma Bigscreen (`plasma-meta`, `kde-applications-meta`, Haruna), CUPS, Plasma Login Manager, auto DSI-1 panel rotation |
+| `niri-dux` | `uconsole-<module>-niri-dux.img.zst` | Core + Niri + Dux Shell/Greeter/Companions (`dsearch`, `dcal`, `dfiles`, `dgop`), Firefox, Thunar, Foot, Fuzzel, CUPS, systemd-wired `gnome-keyring` |
 
-See [CM4 core and desktop images](docs/desktop-images.md) for full package,
+See [CM4/CM5 core and desktop images](docs/desktop-images.md) for full package,
 service, keybinding, and host-builder details.
 
 ---
 
-**CM5 images: hardware-unverified.** Releases include all three profiles for both modules. Choose the `uconsole-cm4-*` or `uconsole-cm5-*` image matching your hardware. CM5 automated build checks do not establish physical compatibility.
+**Release images: hardware-unverified for CM4 and CM5.** Releases include all three profiles for both modules. Choose the `uconsole-cm4-*` or `uconsole-cm5-*` image matching your hardware. CM4 is the previously hardware-tested platform; CM5 remains experimental. Automated build checks do not establish physical compatibility of a newly built image.
 
-## Quick start (CM4 images)
+## Quick start (CM4 and CM5)
 
-1. **Build the images locally** (or use prebuilt artifacts in `images/`):
-
-   ```bash
-   ./scripts/build-desktop-images.sh            # builds core, plasma-bigscreen, and niri-dux
-   ./scripts/build-desktop-images.sh niri-dux   # or target specific profile(s)
-   ```
-
-2. **Verify and flash** to a `>= 32 GB` microSD card (replace `/dev/sdX` with
-   your card device; on macOS, use `/dev/rdiskN` and `bs=4m`):
+1. **Download** your module and profile from [Releases](https://github.com/TheDirepack/arch-uconsole/releases), including its checksum and all numbered parts if split. Follow [split-image reconstruction](docs/desktop-images.md#automated-releases) before flashing. Alternatively build locally:
 
    ```bash
-   (cd images && sha256sum -c uconsole-cm4-niri-dux.img.zst.sha256)
-   zstd -dc images/uconsole-cm4-niri-dux.img.zst | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+   UCONSOLE_MODULE=cm4 ./scripts/build-desktop-images.sh niri-dux
+   # For experimental CM5, use UCONSOLE_MODULE=cm5.
    ```
 
-3. **First boot:** VideoCore boot firmware, the `clockworkpi-uconsole-cm4`
-   display overlay, `zram`, `keyd` (`Left Alt` -> `Super`), AIO V2 overlays and
-   services, `chrony` + `gpsd`, and `steam-core`/`steam-extra` are already
-   configured.
+2. **Verify and flash** to a `>= 32 GB` microSD card. The Linux example below uses CM4/Niri; change the image name to match your hardware and profile. Identify the entire removable card with `lsblk`, unmount its partitions, and replace `/dev/sdX` only after confirming the correct device. **Flashing erases the selected device.** Run from the directory containing the verified complete archive and checksum.
+
+   ```bash
+   set -o pipefail
+   sha256sum -c uconsole-cm4-niri-dux.img.zst.sha256 &&
+   zstd -t uconsole-cm4-niri-dux.img.zst &&
+   zstd -dc uconsole-cm4-niri-dux.img.zst | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+   ```
+
+3. **First boot:** the matching uConsole kernel, firmware, display overlay,
+   `zram`, `keyd` (`Left Alt` -> `Super`), AIO V2 overlays and services,
+   `chrony` + `gpsd`, and supplemental package repositories are already configured.
    - Choose your language, regional formats, timezone, hostname, username,
      and password in the first-boot setup. The new account inherits the
      stock shell, sudo and hardware permissions, and image desktop defaults.
@@ -70,8 +67,7 @@ service, keybinding, and host-builder details.
      refresh automatically after the first connection. There are no default
      login credentials; root is locked and SSH is disabled by default.
 
-Full instructions, 64 GB+ card expansion, and Niri keybindings are in
-[First boot](docs/desktop-images.md#first-boot).
+Full instructions, card expansion, and Niri keybindings are in [First boot](docs/desktop-images.md#first-boot). For hardware problems run `aio-doctor` and include the profile, compute module and image build commit when reporting an issue. Do not publish unreviewed logs containing private information.
 
 ---
 
@@ -91,7 +87,7 @@ Landlock sandbox requirement, fixing the clock and mirrors, and updating
 
 | Guide | Topic |
 | --- | --- |
-| [CM4 core and desktop images](docs/desktop-images.md) | Image profiles, preinstalled apps/services, first boot, Niri keybindings, and local QEMU/host-staged build guide |
+| [CM4/CM5 core and desktop images](docs/desktop-images.md) | Image profiles, preinstalled apps/services, first boot, Niri keybindings, and local QEMU/host-staged build guide |
 | [Manual installation](docs/manual-install.md) | Step-by-step setup on top of stock `wdkdot/uconsole-arch` |
 | [AIO V2 expansion board](docs/aio-v2.md) | Hardware status, GPIO rails, boot overlays, `aiov2_ctl`, RTC, and `gpsd`/`chrony` time sync |
 | [SDR toolkit](docs/sdr-toolkit.md) | Preinstalled radio/GPS tools, SoapySDR backends, and AIO V2 rail launchers |
@@ -109,7 +105,7 @@ Landlock sandbox requirement, fixing the clock and mirrors, and updating
 - `config/` — `config.txt` reference, `keyd` config, `zshrc`, D-Bus keyring activation, AIO V2 udev/systemd/chrony/gpsd configs, SteamOS pacman configs, and static `config/image/` rootfs overlays.
 - `scripts/` — `build-desktop-images.sh`, `fix-boot-firmware.sh`, `install-steamos-repos.sh`, `refresh-steamos-repos.sh`, `install-sec-tools.sh`, and package lists.
 - `scripts/images/` — Host prefetch (`host-prefetch-packages`), ARM64 cross-compilation (`host-build-packages`), Python wheelhouse (`host-build-wheels`), QEMU guest init/provisioning, and profile package lists.
-- `scripts/sdr/` — `aio-run` / `sdr-launch` wrappers, `glycin-warmup.c`, and aarch64 `PKGBUILD` recipes under `scripts/sdr/pkgs/`.
+- `scripts/sdr/` — `aio-run` / `sdr-launch` wrappers, `aio-doctor`, `glycin-warmup.c`, and aarch64 `PKGBUILD` recipes under `scripts/sdr/pkgs/`.
 - `docs/` — Hardware, image, SDR, and tooling documentation.
 
 ---

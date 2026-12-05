@@ -18,6 +18,7 @@ PINS = {"SDR": 7, "GPS": 27, "LORA": 16, "USB": 23}
 STATE = Path(os.environ.get("AIO_RUN_STATE", "/run/uconsole-aio"))
 PROC = Path("/proc")
 requested_signal = 0
+HARDWARE_TIMEOUT = 3
 
 
 def report(message):
@@ -90,13 +91,33 @@ def read_record(path):
         return json.load(stream)
 
 
-def active_leases():
-    # All callers hold the shared lock.
+def active_leases(*, prune=True):
+    # All callers hold the shared lock; inspection never removes stale records.
     for path in STATE.glob("*.lease"):
-        lease = read_record(path)
+        try:
+            lease = read_record(path)
+            if not isinstance(lease, dict):
+                raise ValueError("expected an object")
+            for key in ("owner", "owner_start"):
+                if type(lease.get(key)) is not int or lease[key] < 0:
+                    raise ValueError(f"invalid {key}")
+            if not isinstance(lease.get("rails"), list) or any(
+                    not isinstance(rail, str) or rail not in PINS for rail in lease["rails"]):
+                raise ValueError("invalid rails")
+            if "session" in lease or "session_start" in lease:
+                for key in ("session", "session_start"):
+                    if type(lease.get(key)) is not int or lease[key] <= 0:
+                        raise ValueError(f"invalid {key}")
+            if "instance" in lease and (not isinstance(lease["instance"], str) or
+                    not re.fullmatch(r"[A-Za-z0-9_.+-]+", lease["instance"])):
+                raise ValueError("invalid instance")
+        except (OSError, ValueError, RuntimeError) as error:
+            # Ownership is unknown: never guess which rails may be cut.
+            raise RuntimeError(f"cannot trust lease {path}: {error}; "
+                               "preserving hardware state; inspect lease before recovery") from error
         if alive(lease["owner"], lease["owner_start"]) or session_alive(lease):
             yield lease
-        else:
+        elif prune:
             path.unlink()
 
 
@@ -104,8 +125,29 @@ def owners():
     return {rail for lease in active_leases() for rail in lease["rails"]}
 
 
+def hardware_command(argv, *, capture=False, check=True, quiet=False):
+    """Bound hardware helpers, including their same-group subprocesses."""
+    with subprocess.Popen(argv, start_new_session=True, text=True,
+                          stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL if quiet else None) as process:
+        try:
+            output, _ = process.communicate(timeout=HARDWARE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            # A timed-out controller must not leave a child that changes GPIO
+            # after the lease lock is released.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
+            raise RuntimeError(f"hardware command timed out: {' '.join(argv)}")
+        if check and process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, argv)
+        return output if capture else process.returncode
+
+
 def level(rail):
-    output = subprocess.check_output(["pinctrl", "get", str(PINS[rail])], text=True)
+    output = hardware_command(["pinctrl", "get", str(PINS[rail])], capture=True)
     match = re.search(r"^\s*\d+:\s+(\S+)[^|\n]*\|\s*(hi|lo|--)(?:\s|$)", output, re.MULTILINE)
     if not match:
         raise RuntimeError(f"cannot read {rail} pin state: {output.strip()}")
@@ -113,8 +155,7 @@ def level(rail):
 
 
 def switch(rail, enabled):
-    subprocess.run(["aiov2_ctl", rail, "on" if enabled else "off"],
-                   stdout=subprocess.DEVNULL, check=True)
+    hardware_command(["aiov2_ctl", rail, "on" if enabled else "off"])
     # The upstream tool does not propagate every pinctrl failure.
     if level(rail) != ("op", "hi" if enabled else "lo"):
         raise RuntimeError(f"{rail} failed to switch {'on' if enabled else 'off'}")
@@ -139,9 +180,8 @@ def restore_unused():
 def wait_hardware(rails):
     if "SDR" in rails:
         for _ in range(40):
-            if subprocess.run(["lsusb", "-d", "0bda:2838"],
-                              stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL).returncode == 0:
+            if hardware_command(["lsusb", "-d", "0bda:2838"],
+                                check=False, quiet=True) == 0:
                 break
             if requested_signal:
                 return
@@ -151,6 +191,46 @@ def wait_hardware(rails):
         time.sleep(0.5)
     if "GPS" in rails:
         time.sleep(1)
+
+
+def inspect():
+    """Read-only, best-effort snapshot; never create a lock or prune leases."""
+    snapshot = {"ownership": "unknown", "rails": {}}
+    leases = []
+    pending = set()
+    try:
+        fd = os.open(STATE / ".lock", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise RuntimeError("invalid shared lock")
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            leases = list(active_leases(prune=False))
+            pending = {rail for rail in PINS if (STATE / (rail + ".restore")).exists()}
+            snapshot["ownership"] = "known"
+        finally:
+            os.close(fd)
+    except BlockingIOError:
+        snapshot["ownership"] = "busy"
+    except FileNotFoundError:
+        snapshot["ownership"] = "not_initialized"
+    except (OSError, RuntimeError, ValueError) as error:
+        snapshot["ownership_error"] = str(error)
+    # Read GPIO without holding the shared lock; values are point-in-time.
+    for rail, pin in PINS.items():
+        data = {"pin": pin, "holders": None, "restore_pending": None}
+        if snapshot["ownership"] == "known":
+            data["holders"] = sum(rail in lease["rails"] for lease in leases)
+            data["restore_pending"] = rail in pending
+        try:
+            mode, value = level(rail)
+            data.update(mode=mode, value=value,
+                        status=("on" if value == "hi" else "off")
+                        if mode == "op" and value in ("hi", "lo") else "not_output")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            data.update(status="unreadable", error=str(error))
+        snapshot["rails"][rail] = data
+    print(json.dumps(snapshot, sort_keys=True))
+    return 0
 
 
 def handle_signal(signum, _frame):
@@ -260,6 +340,8 @@ def main():
             return 1
         os.execvp(sys.argv[3], sys.argv[3:])
     child_umask = os.umask(0o007)
+    if sys.argv[1:] == ["--inspect"]:
+        return inspect()
     if sys.argv[1:] == ["--reap"]:
         with locked():
             return 0 if restore_unused() else 1
@@ -271,7 +353,7 @@ def main():
             return 2
         instance, args = args[1], args[2:]
     if len(args) < 3 or args[1] != "--":
-        report("usage: aio-run [--single-instance NAME] RAIL[,RAIL...] -- command [args...] | aio-run --reap")
+        report("usage: aio-run [--single-instance NAME] RAIL[,RAIL...] -- command [args...] | aio-run --reap | aio-run --inspect")
         return 2
     rails = list(dict.fromkeys(args[0].upper().split(",")))
     if any(rail not in PINS for rail in rails):

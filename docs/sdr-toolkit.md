@@ -103,3 +103,7 @@ The AIO V2 radios are off at boot. Either:
   aiov2_ctl SDR on
   rtl_test -t
   ```
+
+### Optional Dire Wolf services
+
+Configure `/etc/direwolf/direwolf.conf` for your audio/radio hardware before starting either `direwolf.service` or `direwolf-kiss.service` (KISS pseudo-terminal mode). Both explicitly use this configuration and systemd creates `/var/log/direwolf`. The services conflict so only one can run at a time; neither is enabled by image provisioning. The package preserves local edits to the configuration on upgrade. These services do not automatically power the AIO radio: configure your hardware separately before use.

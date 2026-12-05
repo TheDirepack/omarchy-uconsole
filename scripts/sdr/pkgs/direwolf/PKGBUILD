@@ -4,13 +4,14 @@
 _pkgname=direwolf
 pkgname=$_pkgname
 pkgver=1.8.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Software modem/TNC and APRS encoder/decoder"
 arch=('i686' 'x86_64' 'armv6h' 'armv7h' 'aarch64')
 url="https://github.com/wb2osz/direwolf"
 license=('GPL-2.0-only')
 depends=('alsa-lib' 'gpsd' 'hamlib')
 optdepends=()
+backup=('etc/direwolf/direwolf.conf')
 makedepends=('cmake')
 provides=()
 conflicts=()
@@ -19,8 +20,8 @@ source=("$_pkgname.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
         'direwolf-kiss.service'
         'icon-fix.patch')
 sha256sums=('89d5f7992ae1e74d8cf26ec6479dde74d1f480bde950043756e875a689d065d7'
-            'a1efe2bb96470bc52faa747708b195a685dc454f3d9c91f6bf4d39ab94d3608a'
-            '2a2e4acc769a20afebdfdcd21640fd17b0c4217ceb7ecb3378f9ee5c45fadc68'
+            '5b4bcdea9c71041faf87654e5c86102aa606e5d9c0969abc46c8e4cfc98a2dcd'
+            '27cb59ad95d165c00d006c281d4ce5a6df5cb9a7d37c36bd33701f44fd22453d'
             'fa9f99da0f89fbf2b099fb181253a92a9c8f4296fbf5458020dfe27ad4545986')
 
 prepare() {
@@ -46,6 +47,6 @@ package() {
 
     cd "$srcdir"
     mkdir -p "$pkgdir/usr/lib/systemd/system"
-    install -D -m 644 ../direwolf.service "$pkgdir/usr/lib/systemd/system"
-    install -D -m 644 ../direwolf-kiss.service "$pkgdir/usr/lib/systemd/system"
+    install -D -m 644 direwolf.service "$pkgdir/usr/lib/systemd/system"
+    install -D -m 644 direwolf-kiss.service "$pkgdir/usr/lib/systemd/system"
 }

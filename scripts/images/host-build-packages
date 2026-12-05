@@ -571,7 +571,7 @@ common_ld_flags="--sysroot=$sysroot -B$sysroot/usr/lib -L$sysroot/usr/lib -Wl,-r
 yaml_pkg="$out/yaml-cpp08-compat-0.8.0-2-aarch64.pkg.tar.zst"
 mesh_pkg="$out/meshtasticd-bin-2.7.26.61-4-aarch64.pkg.tar.zst"
 glycin_so="$out/libglycin-warmup.so"
-direwolf_pkg="$out/direwolf-1.8.1-1-aarch64.pkg.tar.zst"
+direwolf_pkg="$out/direwolf-1.8.1-2-aarch64.pkg.tar.zst"
 gpredict_pkg="$out/gpredict-2.6-2-aarch64.pkg.tar.zst"
 
 sdrpp_commit=ea6f755ac9f746cb05e34238ec5d69e5c5d17da8
@@ -698,10 +698,10 @@ build_direwolf() {
     install -Dm644 "$repo/scripts/sdr/pkgs/direwolf/direwolf-kiss.service" \
         "$twork/pkg/usr/lib/systemd/system/direwolf-kiss.service"
     pack_arch_pkg "$twork/pkg" "$direwolf_pkg" \
-        direwolf 1.8.1-1 \
+        direwolf 1.8.1-2 \
         "Software modem/TNC and APRS encoder/decoder" \
         "https://github.com/wb2osz/direwolf" GPL-2.0-only \
-        depend=alsa-lib depend=gpsd depend=hamlib
+        backup=etc/direwolf/direwolf.conf depend=alsa-lib depend=gpsd depend=hamlib
 }
 
 # 5. gpredict (host cross-compile)

@@ -26,6 +26,19 @@ for module in cm4 cm5; do
             zstd -t "$name"
         )
     done
+    # A checksum for a different, intact image must not qualify Core.
+    cp "$work/images/uconsole-$module-core.img.zst.sha256" "$work/original-$module.sha256"
+    cp "$work/images/uconsole-$module-niri-dux.img.zst.sha256" \
+        "$work/images/uconsole-$module-core.img.zst.sha256"
+    if bash "$repo/scripts/prepare-release-assets.sh" "$work/images" "$work/wrong-file-$module" core; then
+        echo "Checksum referencing another image accepted" >&2; exit 1
+    fi
+    # Even a correct digest must name the expected image.
+    sed "s/core/niri-dux/" "$work/original-$module.sha256" > "$work/images/uconsole-$module-core.img.zst.sha256"
+    if bash "$repo/scripts/prepare-release-assets.sh" "$work/images" "$work/wrong-name-$module" core; then
+        echo "Checksum with wrong filename accepted" >&2; exit 1
+    fi
+    cp "$work/original-$module.sha256" "$work/images/uconsole-$module-core.img.zst.sha256"
     printf 'corrupt' >> "$work/images/uconsole-$module-core.img.zst"
     if bash "$repo/scripts/prepare-release-assets.sh" "$work/images" "$work/bad-$module"; then
         echo "Corrupt $module image accepted" >&2; exit 1
