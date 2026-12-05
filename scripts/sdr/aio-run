@@ -91,8 +91,8 @@ def read_record(path):
         return json.load(stream)
 
 
-def active_leases():
-    # All callers hold the shared lock.
+def active_leases(*, prune=True):
+    # All callers hold the shared lock; inspection never removes stale records.
     for path in STATE.glob("*.lease"):
         try:
             lease = read_record(path)
@@ -117,7 +117,7 @@ def active_leases():
                                "preserving hardware state; inspect lease before recovery") from error
         if alive(lease["owner"], lease["owner_start"]) or session_alive(lease):
             yield lease
-        else:
+        elif prune:
             path.unlink()
 
 
@@ -191,6 +191,46 @@ def wait_hardware(rails):
         time.sleep(0.5)
     if "GPS" in rails:
         time.sleep(1)
+
+
+def inspect():
+    """Read-only, best-effort snapshot; never create a lock or prune leases."""
+    snapshot = {"ownership": "unknown", "rails": {}}
+    leases = []
+    pending = set()
+    try:
+        fd = os.open(STATE / ".lock", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise RuntimeError("invalid shared lock")
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            leases = list(active_leases(prune=False))
+            pending = {rail for rail in PINS if (STATE / (rail + ".restore")).exists()}
+            snapshot["ownership"] = "known"
+        finally:
+            os.close(fd)
+    except BlockingIOError:
+        snapshot["ownership"] = "busy"
+    except FileNotFoundError:
+        snapshot["ownership"] = "not_initialized"
+    except (OSError, RuntimeError, ValueError) as error:
+        snapshot["ownership_error"] = str(error)
+    # Read GPIO without holding the shared lock; values are point-in-time.
+    for rail, pin in PINS.items():
+        data = {"pin": pin, "holders": None, "restore_pending": None}
+        if snapshot["ownership"] == "known":
+            data["holders"] = sum(rail in lease["rails"] for lease in leases)
+            data["restore_pending"] = rail in pending
+        try:
+            mode, value = level(rail)
+            data.update(mode=mode, value=value,
+                        status=("on" if value == "hi" else "off")
+                        if mode == "op" and value in ("hi", "lo") else "not_output")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            data.update(status="unreadable", error=str(error))
+        snapshot["rails"][rail] = data
+    print(json.dumps(snapshot, sort_keys=True))
+    return 0
 
 
 def handle_signal(signum, _frame):
@@ -300,6 +340,8 @@ def main():
             return 1
         os.execvp(sys.argv[3], sys.argv[3:])
     child_umask = os.umask(0o007)
+    if sys.argv[1:] == ["--inspect"]:
+        return inspect()
     if sys.argv[1:] == ["--reap"]:
         with locked():
             return 0 if restore_unused() else 1
@@ -311,7 +353,7 @@ def main():
             return 2
         instance, args = args[1], args[2:]
     if len(args) < 3 or args[1] != "--":
-        report("usage: aio-run [--single-instance NAME] RAIL[,RAIL...] -- command [args...] | aio-run --reap")
+        report("usage: aio-run [--single-instance NAME] RAIL[,RAIL...] -- command [args...] | aio-run --reap | aio-run --inspect")
         return 2
     rails = list(dict.fromkeys(args[0].upper().split(",")))
     if any(rail not in PINS for rail in rails):

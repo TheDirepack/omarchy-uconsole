@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Use fake pinctrl/aiov2_ctl and real processes; no GPIO or root required."""
+import json
 import os
 import pwd
 import shutil
@@ -249,6 +250,22 @@ sys.exit(0)
         bad.unlink()
         self.assertEqual(self.run_aio("--reap").returncode, 0)
         self.assert_rail("USB", "lo")
+
+    def test_inspection_is_read_only(self):
+        result = self.run_aio("--inspect")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["ownership"], "not_initialized")
+        self.assertEqual(data["rails"]["USB"]["status"], "off")
+        self.assertFalse(list(self.state.iterdir()))
+        self.assertFalse((self.root / "log").exists())
+        self.assertEqual(self.run_aio("USB", "--", "true").returncode, 0)
+        stale = self.state / "stale.lease"
+        stale.write_text('{"owner":0,"owner_start":0,"rails":["USB"]}')
+        result = self.run_aio("--inspect")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["rails"]["USB"]["holders"], 0)
+        self.assertTrue(stale.exists())
 
     def test_read_failure_and_status(self):
         (self.root / "fail-read").touch()

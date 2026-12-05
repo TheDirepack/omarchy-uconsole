@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Non-invasive AIO V2 diagnostics; do not acquire rails or open radio devices."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
+def command(argv, timeout=3):
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return result.returncode, result.stdout, result.stderr.strip()
+    except subprocess.TimeoutExpired as error:
+        output = error.stdout or b""
+        return None, output.decode(errors="replace") if isinstance(output, bytes) else output, "timed out"
+    except OSError as error:
+        return None, "", str(error)
+
+
+def device(path):
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return {"status": "unavailable", "path": str(path)}
+    except PermissionError:
+        return {"status": "permission_denied", "path": str(path)}
+    except OSError as error:
+        return {"status": "unknown", "path": str(path), "detail": str(error)}
+    return {"status": "accessible" if os.access(path, os.R_OK | os.W_OK) else "permission_denied",
+            "path": str(path)}
+
+
+def service(name, run=command):
+    rc, output, error = run(["systemctl", "is-active", name])
+    status = output.strip()
+    return {"status": status if status in ("active", "inactive", "failed", "activating",
+                                           "deactivating", "unknown") else "unknown",
+            "detail": error or status}
+
+
+def gps_fix(run=command):
+    # Only call for an already running GPSD; read from its existing client
+    # interface, never open or configure the serial port ourselves.
+    rc, output, error = run(["gpspipe", "-w", "-n", "12"], timeout=4)
+    reports = []
+    for line in output.splitlines():
+        try:
+            value = json.loads(line)
+            if isinstance(value, dict) and value.get("class") == "TPV":
+                reports.append(value)
+        except ValueError:
+            pass
+    if any(isinstance(report.get("mode"), int) and report["mode"] >= 2 for report in reports):
+        return {"status": "fix"}
+    if reports:
+        return {"status": "no_fix"}
+    return {"status": "no_data", "detail": error or "No TPV report in sample"}
+
+
+def collect(root=Path("/"), run=command, gps_sample=False):
+    module = read(root / "etc/uconsole-compute-module")
+    data = {"module": {"status": module if module in ("cm4", "cm5") else "unknown"}}
+    rc, output, error = run(["aio-run", "--inspect"], timeout=16)
+    try:
+        rails = json.loads(output) if rc == 0 else None
+        if not isinstance(rails, dict) or not isinstance(rails.get("rails"), dict):
+            raise ValueError("invalid inspection result")
+        data["rail_ownership"] = {"status": rails.get("ownership", "unknown"),
+                                  "detail": rails.get("ownership_error", "")}
+        data["rails"] = rails["rails"]
+    except ValueError:
+        data["rail_ownership"] = {"status": "unknown", "detail": error or "inspection failed"}
+        data["rails"] = {}
+    gpio = sorted((root / "dev").glob("gpiomem*")) + sorted((root / "dev").glob("gpiochip*"))
+    data["gpio"] = {"status": "accessible" if any(device(p)["status"] == "accessible" for p in gpio)
+                    else "permission_denied" if gpio else "unavailable",
+                    "devices": [device(p) for p in gpio]}
+    external = [p for p in sorted((root / "sys/class/rtc").glob("rtc*"))
+                if "pcf85063" in (read(p / "name") or "")]
+    data["rtc"] = {"status": "detected" if external else "unavailable",
+                   "devices": [device(root / "dev" / p.name) for p in external]}
+    data["rtc_service"] = service("aio-rtc-fix.service", run)
+    gpsd = read(root / "etc/default/gpsd") or ""
+    match = re.search(r'^DEVICES="([^"]*)"$', gpsd, re.M)
+    ports = match.group(1).split() if match else []
+    data["gps_serial"] = {"status": "configured" if ports else "unknown",
+                          "devices": [device(root / p.lstrip("/")) for p in ports
+                                      if p.startswith("/dev/")]}
+    data["gpsd"] = service("gpsd.service", run)
+    data["gps_fix"] = (gps_fix(run) if gps_sample and data["gpsd"]["status"] == "active"
+                       else {"status": "not_sampled", "detail": "Use --gps-sample with active GPSD"})
+    usb = []
+    for p in (root / "sys/bus/usb/devices").glob("*"):
+        if read(p / "idVendor") == "0bda" and read(p / "idProduct") == "2838":
+            usb.append(p.name)
+    data["rtl_sdr"] = {"status": "detected" if usb else "unavailable", "devices": sorted(usb)}
+    data["lora_spi"] = device(root / "dev/spidev1.0")
+    data["meshtasticd"] = service("meshtasticd.service", run)
+    data["chrony"] = service("chronyd.service", run)
+    data["bluetooth"] = service("bluetooth.service", run)
+    # An optional, powered-off device is not itself a failure.
+    data["result"] = {"status": "attention" if (
+        data["module"]["status"] == "unknown" or
+        data["rail_ownership"]["status"] in ("unknown", "busy") or
+        any(x.get("status") in ("unreadable", "not_output") or x.get("restore_pending")
+            for x in data["rails"].values()) or
+        any(x.get("status") == "failed" for x in data.values() if isinstance(x, dict))
+    ) else "ok"}
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", action="store_true", help="machine-readable diagnostics")
+    parser.add_argument("--gps-sample", action="store_true",
+                        help="read bounded TPV reports from already active GPSD")
+    args = parser.parse_args()
+    data = collect(gps_sample=args.gps_sample)
+    if args.json:
+        print(json.dumps(data, indent=2, sort_keys=True))
+    else:
+        for key, value in data.items():
+            if key == "rails":
+                for rail, status in value.items():
+                    print(f"rail {rail}: {status.get('status', 'unknown')} "
+                          f"(GPIO {status.get('pin')}, holders={status.get('holders')}, "
+                          f"restore={status.get('restore_pending')})")
+                    if status.get("error"):
+                        print(f"  {status['error']}")
+            else:
+                details = {k: v for k, v in value.items() if k != "status" and v}
+                print(f"{key}: {value['status']}" + (f" {json.dumps(details)}" if details else ""))
+    return 1 if data["result"]["status"] == "attention" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
