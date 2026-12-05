@@ -118,7 +118,7 @@ jobs:
           path: |
             ${{ runner.temp }}/package-bundle.tar
             ${{ runner.temp }}/package-bundle.tar.sha256
-          key: bundle-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.snapshot.outputs.toolchain }}-${{ hashFiles('scripts/images/host-build-packages', 'scripts/images/host-build-wheels', 'scripts/sdr/pkgs/**', 'scripts/install-ci-dependencies.sh') }}-${{ steps.snapshot.outputs.digest }}
+          key: bundle-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.snapshot.outputs.toolchain }}-${{ hashFiles('scripts/images/host-build-packages', 'scripts/images/host-build-wheels', 'scripts/images/python-wheels-py*.txt', 'scripts/sdr/pkgs/**', 'scripts/install-ci-dependencies.sh') }}-${{ steps.snapshot.outputs.digest }}
       - name: Restore compiler cache
         if: steps.bundle-cache.outputs.cache-hit != 'true'
         id: compiler-cache

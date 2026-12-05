@@ -100,9 +100,17 @@ fi
 python -m venv --system-site-packages /opt/uconsole-sdr/python
 venv=/opt/uconsole-sdr/python/bin
 if compgen -G "$stage_dir/pip-wheels/*.whl" >/dev/null; then
+    (cd "$stage_dir/pip-wheels" && LC_ALL=C sha256sum ./*.whl | cmp -s - .sha256) || {
+        echo 'Staged Python wheel set or checksum differs from manifest' >&2; exit 1;
+    }
     "$venv/pip" install --no-index --find-links "$stage_dir/pip-wheels" --no-cache-dir --progress-bar off --no-deps "$stage_dir/pip-wheels/"*.whl
 else
-    "$venv/pip" install --no-cache-dir meshtastic PyGPSClient yattag
+    pyver=$("$venv/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+    lock="$payload/python-wheels-py$pyver.txt"
+    [[ -s $lock ]] || { echo "No locked Python requirements for Python $pyver" >&2; exit 1; }
+    # Keep the same ALARM-provided packages as the host wheelhouse.
+    grep -Ev '^(packaging|pyserial|pyyaml|requests|pillow|charset-normalizer|idna|urllib3|certifi)==' "$lock" > "$build/python-requirements.txt"
+    "$venv/pip" install --no-cache-dir --no-deps -r "$build/python-requirements.txt"
     chirp_version=20261127
     if [[ -d "$stage_dir/chirp-src/chirp-$chirp_version" ]]; then
         cp -a "$stage_dir/chirp-src/chirp-$chirp_version" "$build/"
@@ -116,6 +124,7 @@ else
     fi
     "$venv/pip" install --no-cache-dir --no-deps --no-build-isolation "$chirp_src"
 fi
+"$venv/pip" check
 for app in meshtastic pygpsclient chirp; do
     test -x "$venv/$app"
     ln -sfn "$venv/$app" "/usr/local/bin/$app"

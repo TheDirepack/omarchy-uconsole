@@ -16,6 +16,7 @@ case $stage in
     core)
         inputs+=(
             scripts/images/host-build-packages scripts/images/host-build-wheels
+            scripts/images/python-wheels-py*.txt
             scripts/images/install-apps scripts/images/install-sdr
             scripts/images/install-mepo scripts/images/install-satdump
             scripts/images/build-sdr-packages scripts/images/common-packages.txt

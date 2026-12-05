@@ -68,6 +68,8 @@ PY
 }
 
 pyver=$(detect_alarm_pyver)
+lock="$repo/scripts/images/python-wheels-py$pyver.txt"
+[[ -s $lock ]] || { echo "No locked Python wheel requirements for Python $pyver" >&2; exit 1; }
 chirp_version=20261127
 chirp_sha256=8ffbb0c7ff335326ae79f075ddee803b6e9f79ad42c52411573bcef8f91d6ea3
 chirp_url="https://github.com/GaryScottMartin/chirp-next-mirror/releases/download/${chirp_version}/chirp-${chirp_version}.tar.gz"
@@ -77,7 +79,7 @@ stamp="$wheelhouse/.ready"
 chirp_assets="$dl/chirp-assets"
 chirp_tar="$dl/chirp-${chirp_version}.tar.gz"
 
-expected_stamp=$(printf 'pyver=%s\nchirp_version=%s\nrecipe=%s\n' "$pyver" "$chirp_version" "$(sha256sum "$repo/scripts/images/host-build-wheels" | cut -d ' ' -f1)")
+expected_stamp=$(printf 'pyver=%s\nchirp_version=%s\nrecipe=%s\nlock=%s\n' "$pyver" "$chirp_version" "$(sha256sum "$repo/scripts/images/host-build-wheels" | cut -d ' ' -f1)" "$(sha256sum "$lock" | cut -d ' ' -f1)")
 
 wheelhouse_ready() {
     [[ ${UCONSOLE_FORCE_HOST_WHEELS:-0} != 1 ]] || return 1
@@ -85,7 +87,7 @@ wheelhouse_ready() {
     [[ $(<"$stamp") == "$expected_stamp" ]] || return 1
     [[ -s "$chirp_assets/chirp.png" && -s "$chirp_assets/chirp.desktop" ]] || return 1
     [[ -s "$wheelhouse/.sha256" ]] || return 1
-    (cd "$wheelhouse" && sha256sum -c .sha256 >/dev/null) || return 1
+    (cd "$wheelhouse" && LC_ALL=C sha256sum ./*.whl | cmp -s - .sha256) || return 1
 
     local prefix
     shopt -s nullglob
@@ -106,6 +108,8 @@ if ! wheelhouse_ready; then
 
     mkdir -p "$wheelhouse" "$chirp_assets" "$work/wheels" "$work/chirp-src"
 
+    grep -v '^yattag==' "$lock" > "$work/binary-requirements.txt"
+    yattag_requirement=$(grep '^yattag==' "$lock")
     python3 -m pip download --disable-pip-version-check --no-cache-dir \
         --dest "$work/wheels" \
         --python-version "$pyver" \
@@ -115,12 +119,24 @@ if ! wheelhouse_ready; then
         --platform manylinux_2_28_aarch64 \
         --platform linux_aarch64 \
         --only-binary=:all: \
-        meshtastic PyGPSClient
+        -r "$work/binary-requirements.txt"
 
+    # Capture exact source inputs before building local wheels. Fixed build
+    # timestamps and hash seed reduce build-to-build metadata variation.
+    mkdir -p "$work/sources"
+    python3 -m pip download --disable-pip-version-check --no-cache-dir \
+        --no-deps --no-build-isolation --no-binary=:all: \
+        --dest "$work/sources" "$yattag_requirement"
+    yattag_sources=("$work/sources/"yattag-*.tar.gz)
+    [[ ${#yattag_sources[@]} == 1 && -s ${yattag_sources[0]} ]]
+    echo 'Resolved upstream Python artifact SHA256 (before pruning/building):'
+    (cd "$work/wheels" && LC_ALL=C sha256sum ./*.whl)
+    (cd "$work/sources" && LC_ALL=C sha256sum ./*.tar.gz)
+    export SOURCE_DATE_EPOCH=315532800 PYTHONHASHSEED=0
     python3 -m pip wheel --disable-pip-version-check --no-cache-dir \
         --no-deps --no-build-isolation \
         --wheel-dir "$work/wheels" \
-        yattag
+        "${yattag_sources[0]}"
 
     if [[ ! -s $chirp_tar ]]; then
         tar_tmp="$chirp_tar.part.$$.$RANDOM"
@@ -152,11 +168,35 @@ if ! wheelhouse_ready; then
     chmod 0644 "$desktop_tmp"
     mv -f "$desktop_tmp" "$chirp_assets/chirp.desktop"
 
-    # Prune wheels already satisfied by ALARM system packages.
-    python3 - "$work/wheels" <<'PY'
+    # Verify exact resolved versions before pruning ALARM-provided wheels.
+    python3 - "$work/wheels" "$lock" <<'PY'
 import os, re, sys
 
-wheel_dir = sys.argv[1]
+wheel_dir, lock_path = sys.argv[1:]
+def normalize(name):
+    return re.sub(r'[-_.]+', '_', name).lower()
+
+expected = {}
+with open(lock_path) as lock:
+    for line in lock:
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        name, version = line.split('==')
+        expected[normalize(name)] = version
+actual = {}
+for filename in os.listdir(wheel_dir):
+    if filename.endswith('.whl'):
+        name, version, *_ = filename.split('-')
+        name = normalize(name)
+        if name == 'chirp':
+            continue
+        if name in actual:
+            raise RuntimeError(f"Duplicate resolved wheel: {name}")
+        actual[name] = version
+if actual != expected:
+    raise RuntimeError(f"Resolved wheel set differs from lock: expected {expected}, got {actual}")
+
 prune = {
     'packaging',
     'pyserial',
@@ -204,7 +244,9 @@ PY
     done
     shopt -u nullglob
 
-    (cd "$wheelhouse" && sha256sum ./*.whl > .sha256)
+    (cd "$wheelhouse" && LC_ALL=C sha256sum ./*.whl > .sha256)
+    echo 'Built and retained Python wheel SHA256:'
+    cat "$wheelhouse/.sha256"
     stamp_tmp="$stamp.part.$$.$RANDOM"
     printf '%s\n' "$expected_stamp" > "$stamp_tmp"
     chmod 0644 "$stamp_tmp"
@@ -226,6 +268,8 @@ for whl in "$wheelhouse/"*.whl; do
     staged_count=$((staged_count + 1))
 done
 shopt -u nullglob
+install -m644 "$wheelhouse/.sha256" "$stage_dir/pip-wheels/.sha256"
+(cd "$stage_dir/pip-wheels" && LC_ALL=C sha256sum ./*.whl | cmp -s - .sha256)
 
 install -Dm644 "$chirp_assets/chirp.png" "$stage_dir/rootfs/usr/local/share/pixmaps/chirp.png"
 install -Dm644 "$chirp_assets/chirp.desktop" "$stage_dir/rootfs/usr/local/share/applications/chirp.desktop"

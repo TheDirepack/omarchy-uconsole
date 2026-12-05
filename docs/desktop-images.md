@@ -331,3 +331,9 @@ instructions after validation. These are flashable ARM disk images, not ISOs.
 | `UCONSOLE_VM_ACCEL` | auto, tcg or kvm; auto selects accessible KVM on ARM64, otherwise TCG |
 
 Every PR that triggers image CI qualifies both CM4 and experimental CM5 using the same package bundle and independent Core/desktop image jobs. Documentation-only PRs do not trigger image builds. Release tags build and publish all three profiles for both modules; a manual workflow dispatch can select either module without publishing. Artifact and download filenames include the module. Release notes and individual CM5 asset labels explicitly say **hardware-unverified**. Successful image provisioning does not establish CM5 hardware compatibility.
+
+### Python wheel dependency updates
+
+The Python 3.14 ARM64 wheel set is version-locked in `scripts/images/python-wheels-py3.14.txt`, initialized from the successful clean build in Actions run 47429161003. The host verifies the resolved wheel names and versions before dropping packages provided by ALARM, and verifies exact staged manifest membership and SHA256 checksums. Guest provisioning verifies the manifest and runs `pip check` against the installed environment. The explicit guest-side fallback uses the same pinned requirements. A change of lock invalidates the Core checkpoint and CI wheel/package bundle. A new Python minor version requires a new qualified lock. Update direct and transitive requirements together. This is a version lock, not a committed upstream artifact hash lock; source-hash locking and reproducible locally built wheel bytes remain follow-up work in #5.
+
+The wheel build also emits the SHA256 of resolved upstream downloads (including the yattag source archive) and retained wheel outputs for review. Local yattag and CHIRP builds use fixed `SOURCE_DATE_EPOCH` and `PYTHONHASHSEED`; byte-identical clean builds must still be demonstrated before declaring them reproducible.

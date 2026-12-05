@@ -407,6 +407,7 @@ prepare_payload_template() {
     mkdir -p "$payload_template/payload"
     cp "$repo/scripts/images/guest-init" "$payload_template/build-init"
     cp "$repo/scripts/images/configure-aio-boot" "$payload_template/payload/"
+    cp "$repo/scripts/images/"python-wheels-py*.txt "$payload_template/payload/"
     printf '%s\n' "$module" > "$payload_template/payload/module"
     cp "$repo/scripts/images/"{provision,configure-graphical-login,install-apps,install-dux-companions,install-mepo,install-sdr,install-satdump,build-sdr-packages,niri-mimeapps.list,common-packages.txt,sdr-packages.txt,plasma-packages.txt,niri-packages.txt,niri.kdl,rotate-panel,rotate-panel.desktop} \
         "$payload_template/payload/"
