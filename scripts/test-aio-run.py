@@ -29,6 +29,7 @@ class Rails(unittest.TestCase):
         for name, script in {
             "pinctrl": """#!/bin/sh
 case "$2" in 23) r=USB;; 16) r=LORA;; 27) r=GPS;; 7) r=SDR;; *) exit 1;; esac
+[ ! -e "$MOCK/hang-read" ] || exec sleep 30
 [ ! -e "$MOCK/fail-read" ] || exit 1
 mode=op
 [ ! -f "$MOCK/$r.mode" ] || mode=$(cat "$MOCK/$r.mode")
@@ -36,6 +37,10 @@ printf '%s: %s -- pd | %s\\n' "$2" "$mode" "$(cat "$MOCK/$r")"
 """,
             "aiov2_ctl": """#!/bin/sh
 echo "$1 $2" >> "$MOCK/log"
+if [ -e "$MOCK/hang-$1-$2" ]; then
+    (sleep 4; echo hi > "$MOCK/late-toggle") &
+    wait
+fi
 [ ! -e "$MOCK/fail-$1-$2" ] || exit 1
 [ ! -e "$MOCK/silent-$1-$2" ] || exit 0
 [ ! -f "$MOCK/$1.mode" ] || echo op > "$MOCK/$1.mode"
@@ -206,6 +211,43 @@ sys.exit(0)
         result = self.run_aio("USB", "--", "sh", "-c", 'touch "$MOCK/ran"')
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.root / "ran").exists())
+        self.assert_rail("USB", "lo")
+
+    def test_hung_read_releases_lock(self):
+        (self.root / "hang-read").touch()
+        result = self.run_aio("USB", "--", "true")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"hardware command timed out", result.stderr)
+        (self.root / "hang-read").unlink()
+        self.assertEqual(self.run_aio("USB", "--", "true").returncode, 0)
+        self.assert_rail("USB", "lo")
+
+    def test_hung_switch_kills_descendants(self):
+        (self.root / "hang-USB-on").touch()
+        result = self.run_aio("USB", "--", "sh", "-c", 'touch "$MOCK/ran"')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"hardware command timed out", result.stderr)
+        self.assertFalse((self.root / "ran").exists())
+        time.sleep(1.5)
+        self.assertFalse((self.root / "late-toggle").exists())
+        self.assert_rail("USB", "lo")
+        (self.root / "hang-USB-on").unlink()
+        self.assertEqual(self.run_aio("USB", "--", "true").returncode, 0)
+
+    def test_corrupt_lease_fails_closed(self):
+        bad = self.state / "broken.lease"
+        (self.state / "USB.restore").write_text('{"restore":"off"}')
+        (self.root / "USB").write_text("hi")
+        for content in ("{", "[]", '{"owner":1,"owner_start":0,"rails":["BAD"]}'):
+            bad.write_text(content)
+            result = self.run_aio("--reap")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"broken.lease", result.stderr)
+            self.assertIn(b"preserving hardware state", result.stderr)
+            self.assert_rail("USB", "hi")
+            self.assertTrue(bad.exists())
+        bad.unlink()
+        self.assertEqual(self.run_aio("--reap").returncode, 0)
         self.assert_rail("USB", "lo")
 
     def test_read_failure_and_status(self):
