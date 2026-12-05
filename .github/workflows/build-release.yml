@@ -345,7 +345,7 @@ jobs:
           cat > "$notes" <<'NOTES'
           Flashable CM4 and CM5 disk images: Core, Plasma Bigscreen and Niri + Dux.
 
-          **CM5 — hardware-unverified.** CM5 images passed the automated build and artifact checks but have not been verified on physical CM5 hardware. Boot, display, Wi-Fi, RTC, GPS and AIO V2 operation may require fixes. CM4 is the previously hardware-tested platform; this does not imply every new image has been tested on-device.
+          **CM4 and CM5 — hardware-unverified release images.** All six images passed automated build and artifact checks. These exact release images have not been verified on physical hardware. CM4 is the previously hardware-tested platform; CM5 remains experimental. Boot, display, Wi-Fi, RTC, GPS and AIO V2 operation may require fixes.
 
           Select the correct module in the filename. For split downloads, concatenate numbered parts in order and verify the original checksum before flashing. See docs/desktop-images.md.
           NOTES
@@ -361,11 +361,7 @@ jobs:
               UCONSOLE_MODULE="$module" bash scripts/prepare-release-assets.sh "$work/images" "$work/assets" "$profile"
               assets=()
               for asset in "$work/assets/"*; do
-                if [[ $module == cm5 ]]; then
-                  assets+=("$asset#${asset##*/} (hardware-unverified)")
-                else
-                  assets+=("$asset")
-                fi
+                assets+=("$asset#${asset##*/} (hardware-unverified)")
               done
               gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${assets[@]}"
               rm -rf -- "$work"

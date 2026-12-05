@@ -215,7 +215,7 @@ reusable checkpoints (`cm4-common.img`, `cm4-core.img`) live in `.image-build/`.
 
 ### Automated releases
 
-Each release includes six images (Core, Plasma Bigscreen and Niri + Dux for CM4 and CM5). CM5 is explicitly hardware-unverified in release notes and asset labels. Filenames and checksums retain the module name, including split downloads. Publication requires all six image builds to pass.
+Each release includes six images (Core, Plasma Bigscreen and Niri + Dux for CM4 and CM5). Both modules' newly built images are labeled hardware-unverified in release notes and asset labels until tested on physical hardware. CM4 is the previously hardware-tested platform; CM5 remains experimental. Filenames and checksums retain the module name, including split downloads. Publication requires all six image builds to pass.
 
 The [release workflow](../.github/workflows/build-release.yml) runs on
 `ubuntu-26.04-arm` exclusively. Local Linux hosts retain support for both
@@ -330,4 +330,4 @@ instructions after validation. These are flashable ARM disk images, not ISOs.
 | `UCONSOLE_DISPOSABLE_BUILD` | Consume checkpoints and prune package caches (one profile, disposable workspace only) |
 | `UCONSOLE_VM_ACCEL` | auto, tcg or kvm; auto selects accessible KVM on ARM64, otherwise TCG |
 
-Every PR that triggers image CI qualifies both CM4 and experimental CM5 using the same package bundle and independent Core/desktop image jobs. Documentation-only PRs do not trigger image builds. Release tags build and publish all three profiles for both modules; a manual workflow dispatch can select either module without publishing. Artifact and download filenames include the module. Release notes and individual CM5 asset labels explicitly say **hardware-unverified**. Successful image provisioning does not establish CM5 hardware compatibility.
+Every PR that triggers image CI qualifies both CM4 and experimental CM5 using the same package bundle and independent Core/desktop image jobs. Documentation-only PRs do not trigger image builds. Release tags build and publish all three profiles for both modules; a manual workflow dispatch can select either module without publishing. Artifact and download filenames include the module. Release notes and individual CM4 and CM5 asset labels explicitly say **hardware-unverified** for newly built, untested images. Successful image provisioning does not establish physical hardware compatibility.

@@ -19,8 +19,14 @@ for profile in "${profiles[@]}"; do
     name="uconsole-$module-$profile.img.zst"
     image="$src/$name"
     [[ -s $image && -s $image.sha256 ]]
-    (cd "$src" && sha256sum --strict -c "$name.sha256")
+    # Bind the supplied checksum to this exact image. Do not follow filenames
+    # from the checksum file: a valid checksum for another file is not proof.
     expected=$(sha256sum "$image" | cut -d ' ' -f1)
+    supplied=$(<"$image.sha256")
+    if [[ $supplied != "$expected  $name" && $supplied != "$expected *$name" ]]; then
+        printf 'Checksum or filename mismatch: %s\n' "$name" >&2
+        exit 1
+    fi
     # Emit normalized checksum for the exact original filename.
     printf '%s  %s\n' "$expected" "$name" > "$dest/$name.sha256"
     zstd -t "$image"

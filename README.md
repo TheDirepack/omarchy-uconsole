@@ -40,7 +40,7 @@ service, keybinding, and host-builder details.
 
 ---
 
-**CM5 images: hardware-unverified.** Releases include all three profiles for both modules. Choose the `uconsole-cm4-*` or `uconsole-cm5-*` image matching your hardware. CM5 automated build checks do not establish physical compatibility.
+**Release images: hardware-unverified for CM4 and CM5.** Releases include all three profiles for both modules. Choose the `uconsole-cm4-*` or `uconsole-cm5-*` image matching your hardware. CM4 is the previously hardware-tested platform; CM5 remains experimental. Automated build checks do not establish physical compatibility of a newly built image.
 
 ## Quick start (CM4 images)
 
