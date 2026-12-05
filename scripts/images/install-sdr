@@ -156,6 +156,10 @@ sed -i -E 's|^Exec=.*|Exec=/usr/local/bin/satdump-ui|; s|^Icon=.*|Icon=/usr/shar
 # Keep its desktop ID and terminal behavior, but supply the installed config
 # as a fallback when the user has not selected a configuration.
 install -m755 "$payload/sdr/uconsole-direwolf" /usr/local/bin/uconsole-direwolf
+# Validate optional service units without enabling or starting a radio service.
+test -s /etc/direwolf/direwolf.conf
+systemd-analyze --root=/ --man=no verify direwolf.service
+systemd-analyze --root=/ --man=no verify direwolf-kiss.service
 test -s /usr/share/applications/direwolf.desktop
 sed -E 's|^Exec=.*|Exec=/usr/local/bin/uconsole-direwolf|; s|^Categories=.*|Categories=AudioVideo;HamRadio;|' \
     /usr/share/applications/direwolf.desktop > /usr/local/share/applications/direwolf.desktop

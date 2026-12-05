@@ -1,10 +1,12 @@
 [Unit]
 Description=Dire Wolf
+Conflicts=direwolf-kiss.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/direwolf -l /var/log/direwolf
-Restart=always
+LogsDirectory=direwolf
+ExecStart=/usr/bin/direwolf -c /etc/direwolf/direwolf.conf -l /var/log/direwolf
+Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target

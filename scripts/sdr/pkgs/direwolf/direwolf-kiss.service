@@ -1,10 +1,12 @@
 [Unit]
-Description=Dire Wolf
+Description=Dire Wolf (KISS PTY)
+Conflicts=direwolf.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/direwolf -l /var/log/direwolf -p
-Restart=always
+LogsDirectory=direwolf
+ExecStart=/usr/bin/direwolf -c /etc/direwolf/direwolf.conf -l /var/log/direwolf -p
+Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
